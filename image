@@ -1,0 +1,15 @@
+
+# =====================================
+# IMAGE FILES
+# Exact filenames from your GitHub repo
+# =====================================
+
+BASE_DIR = Path(__file__).resolve().parent
+
+WELCOME_IMAGE = BASE_DIR / "reminder_1..webp"
+
+REMINDER_IMAGES = [
+    BASE_DIR / "reminder_2..webp",
+    BASE_DIR / "reminder_3..webp",
+    BASE_DIR / "reminder_4..webp",
+]
