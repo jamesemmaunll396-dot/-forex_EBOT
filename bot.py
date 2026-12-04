@@ -3,17 +3,19 @@ import logging
 import os
 import sqlite3
 from pathlib import Path
+from contextlib import closing
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram.error import Forbidden
 from telegram.ext import (
     Application,
     CommandHandler,
     ContextTypes,
 )
 
-# ==============================
+# =====================================
 # BOT CONFIGURATION
-# ==============================
+# =====================================
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
 DB_PATH = os.environ.get("DB_PATH", "subscribers.db")
@@ -21,11 +23,23 @@ DB_PATH = os.environ.get("DB_PATH", "subscribers.db")
 INTERVAL_SECONDS = 3 * 60 * 60
 
 BASE_DIR = Path(__file__).resolve().parent
-IMAGE_DIR = BASE_DIR / "images"
 
-# ==============================
+# =====================================
+# IMAGE FILES
+# Images are in the GitHub root folder
+# =====================================
+
+WELCOME_IMAGE = BASE_DIR / "reminder_1.webp"
+
+REMINDER_IMAGES = [
+    BASE_DIR / "reminder_2.webp",
+    BASE_DIR / "reminder_3.webp",
+    BASE_DIR / "reminder_4.webp",
+]
+
+# =====================================
 # BUTTON LINKS
-# ==============================
+# =====================================
 
 WEBSITE_URL = (
     "https://portal.tmgm.com/register"
@@ -36,224 +50,246 @@ CHANNEL_URL = "https://t.me/SDHDZH"
 
 DM_URL = "https://t.me/xuan2814?utm_source=chatgpt.com"
 
-# ==============================
-# MESSAGES
-# ==============================
+# =====================================
+# EXACT WELCOME MESSAGE
+# =====================================
 
 WELCOME_TEXT = (
-    "🔥 Welcome to our Forex & Gold Trading Community!\n\n"
-    "Explore Forex and Gold market education, community "
-    "updates, and trading resources. Use the buttons below "
-    "to visit the website, join the channel, or contact the team.\n\n"
-    "⚠️ Trading involves significant risk and may not be "
-    "suitable for everyone. You can lose some or all of your "
-    "invested capital. No profit or result is guaranteed. "
-    "Any registration or deposit bonus is subject to the "
-    "provider's terms and eligibility."
+    "This channel changed my financial story! It helped me pay my debts, "
+    "and you can join us to learn Forex and Gold trading and work towards "
+    "improving your financial situation.\n\n"
+    "🔥 Welcome to our Forex & Gold Trading Community!"
 )
 
-REMINDER_TEXT = (
-    "🔥 Forex & Gold Trading Community Update\n\n"
-    "Visit the community for market education, updates, "
-    "and resources. Tap a button below to continue.\n\n"
-    "⚠️ Trading involves significant risk. Results vary, "
-    "losses are possible, and no profit is guaranteed. "
-    "Check all provider terms before registering or depositing."
-)
+# =====================================
+# REMINDER MESSAGE
+# EXACTLY THE SAME AS WELCOME
+# =====================================
 
-# ==============================
-# IMAGES
-# ==============================
+REMINDER_TEXT = WELCOME_TEXT
 
-WELCOME_IMAGE = IMAGE_DIR / "welcome.webp"
-
-REMINDER_IMAGES = [
-    IMAGE_DIR / "reminder_1.webp",
-    IMAGE_DIR / "reminder_2.webp",
-    IMAGE_DIR / "reminder_3.webp",
-]
-
-# ==============================
+# =====================================
 # LOGGING
-# ==============================
+# =====================================
 
 logging.basicConfig(
-    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+    format="%(asctime)s - %(levelname)s - %(message)s",
     level=logging.INFO,
 )
 
-logger = logging.getLogger("forex-reminder-bot")
+logger = logging.getLogger(__name__)
 
-
-# ==============================
+# =====================================
 # DATABASE
-# ==============================
+# =====================================
 
 def db_connect():
-    conn = sqlite3.connect(DB_PATH)
 
-    conn.execute(
-        "CREATE TABLE IF NOT EXISTS subscribers ("
-        "chat_id INTEGER PRIMARY KEY, "
-        "added_at TEXT DEFAULT CURRENT_TIMESTAMP)"
+    db_file = Path(DB_PATH)
+
+    db_file.parent.mkdir(
+        parents=True,
+        exist_ok=True
     )
 
-    conn.commit()
-    return conn
+    return sqlite3.connect(DB_PATH)
 
 
-def add_subscriber(chat_id: int):
-    with db_connect() as conn:
-        conn.execute(
-            "INSERT OR IGNORE INTO subscribers(chat_id) VALUES (?)",
-            (chat_id,),
-        )
+def add_subscriber(chat_id):
+
+    with closing(db_connect()) as conn:
+
+        with conn:
+
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO subscribers(chat_id)
+                VALUES (?)
+                """,
+                (chat_id,)
+            )
 
 
-def remove_subscriber(chat_id: int):
-    with db_connect() as conn:
-        conn.execute(
-            "DELETE FROM subscribers WHERE chat_id = ?",
-            (chat_id,),
-        )
+def remove_subscriber(chat_id):
+
+    with closing(db_connect()) as conn:
+
+        with conn:
+
+            conn.execute(
+                "DELETE FROM subscribers WHERE chat_id = ?",
+                (chat_id,)
+            )
 
 
 def get_subscribers():
-    with db_connect() as conn:
-        return [
-            row[0]
-            for row in conn.execute(
-                "SELECT chat_id FROM subscribers"
-            ).fetchall()
-        ]
+
+    with closing(db_connect()) as conn:
+
+        rows = conn.execute(
+            "SELECT chat_id FROM subscribers"
+        ).fetchall()
+
+        return [row[0] for row in rows]
 
 
-# ==============================
-# INLINE BUTTONS
-# ==============================
+def initialize_database():
+
+    with closing(db_connect()) as conn:
+
+        with conn:
+
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS subscribers (
+                    chat_id INTEGER PRIMARY KEY,
+                    added_at TEXT DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
+
+# =====================================
+# TELEGRAM BUTTONS
+# =====================================
 
 def keyboard():
+
     return InlineKeyboardMarkup([
+
         [
             InlineKeyboardButton(
                 "🌐 WEBSITE",
                 url=WEBSITE_URL
             )
         ],
+
         [
             InlineKeyboardButton(
                 "📢 JOIN CHANNEL",
                 url=CHANNEL_URL
             )
         ],
+
         [
             InlineKeyboardButton(
                 "💬 DM NOW",
                 url=DM_URL
             )
-        ],
+        ]
+
     ])
 
-
-# ==============================
-# SEND IMAGE + MESSAGE
-# ==============================
+# =====================================
+# SEND IMAGE + MESSAGE + BUTTONS
+# =====================================
 
 async def send_photo_or_text(
     context: ContextTypes.DEFAULT_TYPE,
     chat_id: int,
     image_path: Path,
-    caption: str,
+    caption: str
 ):
 
-    if image_path.is_file():
+    if not image_path.is_file():
 
-        with image_path.open("rb") as photo:
-
-            await context.bot.send_photo(
-                chat_id=chat_id,
-                photo=photo,
-                caption=caption,
-                reply_markup=keyboard(),
-            )
-
-    else:
-
-        await context.bot.send_message(
-            chat_id=chat_id,
-            text=caption,
-            reply_markup=keyboard(),
+        logger.error(
+            "IMAGE NOT FOUND: %s",
+            image_path
         )
 
+        raise FileNotFoundError(
+            f"Image not found: {image_path}"
+        )
 
-# ==============================
+    with image_path.open("rb") as photo:
+
+        await context.bot.send_photo(
+            chat_id=chat_id,
+            photo=photo,
+            caption=caption,
+            reply_markup=keyboard()
+        )
+
+# =====================================
 # START COMMAND
-# ==============================
+# SEND WELCOME IMAGE AND MESSAGE
+# =====================================
 
 async def start(
     update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
+    context: ContextTypes.DEFAULT_TYPE
 ):
 
     chat_id = update.effective_chat.id
 
     add_subscriber(chat_id)
 
-    await send_photo_or_text(
-        context,
-        chat_id,
-        WELCOME_IMAGE,
-        WELCOME_TEXT,
-    )
+    try:
 
-    await update.message.reply_text(
-        "You're subscribed to community reminders every "
-        "3 hours. Send /stop at any time to stop them."
-    )
+        await send_photo_or_text(
+            context,
+            chat_id,
+            WELCOME_IMAGE,
+            WELCOME_TEXT
+        )
 
+        logger.info(
+            "Welcome image and message sent to %s",
+            chat_id
+        )
 
-# ==============================
+    except Exception:
+
+        logger.exception(
+            "Failed to send welcome image to %s",
+            chat_id
+        )
+
+        await update.effective_message.reply_text(
+            "The welcome image could not be loaded. "
+            "Please try again later."
+        )
+
+# =====================================
 # STOP COMMAND
-# ==============================
+# =====================================
 
 async def stop(
     update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
+    context: ContextTypes.DEFAULT_TYPE
 ):
 
     chat_id = update.effective_chat.id
 
     remove_subscriber(chat_id)
 
-    await update.message.reply_text(
-        "You have been unsubscribed and will no longer "
-        "receive scheduled reminders. Send /start if "
-        "you want to subscribe again."
+    await update.effective_message.reply_text(
+        "You have successfully unsubscribed. "
+        "You will no longer receive scheduled reminders.\n\n"
+        "Send /start to subscribe again."
     )
 
-
-# ==============================
+# =====================================
 # HELP COMMAND
-# ==============================
+# =====================================
 
 async def help_command(
     update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
+    context: ContextTypes.DEFAULT_TYPE
 ):
 
-    await update.message.reply_text(
-        "Use /start to subscribe to reminders. "
-        "Use /stop to unsubscribe. "
-        "Reminders are sent every 3 hours while subscribed."
+    await update.effective_message.reply_text(
+        "Welcome to our Forex & Gold Trading Community!\n\n"
+        "Use /start to receive community messages.\n"
+        "Use /stop to unsubscribe."
     )
 
-
-# ==============================
-# EVERY 3 HOURS REMINDER
-# ==============================
+# =====================================
+# AUTOMATIC REMINDERS EVERY 3 HOURS
+# =====================================
 
 async def scheduled_broadcast(
-    context: ContextTypes.DEFAULT_TYPE,
+    context: ContextTypes.DEFAULT_TYPE
 ):
 
     app_data = context.application.bot_data
@@ -268,7 +304,14 @@ async def scheduled_broadcast(
         image_index + 1
     ) % len(REMINDER_IMAGES)
 
-    for chat_id in get_subscribers():
+    subscribers = get_subscribers()
+
+    logger.info(
+        "Sending reminders to %s subscribers",
+        len(subscribers)
+    )
+
+    for chat_id in subscribers:
 
         try:
 
@@ -276,51 +319,82 @@ async def scheduled_broadcast(
                 context,
                 chat_id,
                 image_path,
-                REMINDER_TEXT,
+                REMINDER_TEXT
             )
 
-        except Exception as exc:
+            logger.info(
+                "Reminder sent successfully to %s",
+                chat_id
+            )
+
+        except Forbidden:
 
             logger.warning(
-                "Could not send reminder to %s: %s",
-                chat_id,
-                exc,
+                "User %s blocked the bot. Removing subscriber.",
+                chat_id
             )
 
             remove_subscriber(chat_id)
 
+        except Exception:
 
-# ==============================
+            logger.exception(
+                "Could not send reminder to %s",
+                chat_id
+            )
+
+# =====================================
 # SCHEDULE REMINDERS
-# ==============================
+# =====================================
 
 async def post_init(application: Application):
+
+    # Check that all image files exist
+    required_images = [
+        WELCOME_IMAGE,
+        *REMINDER_IMAGES
+    ]
+
+    for image_path in required_images:
+
+        if not image_path.is_file():
+
+            logger.error(
+                "Missing image file: %s",
+                image_path
+            )
+
+        else:
+
+            logger.info(
+                "Image found: %s",
+                image_path.name
+            )
 
     application.job_queue.run_repeating(
         scheduled_broadcast,
         interval=INTERVAL_SECONDS,
         first=INTERVAL_SECONDS,
-        name="three_hour_reminders",
+        name="three_hour_reminders"
     )
 
     logger.info(
-        "Reminder job scheduled every 3 hours"
+        "Automatic reminders scheduled every 3 hours."
     )
 
-
-# ==============================
+# =====================================
 # RUN BOT
-# ==============================
+# =====================================
 
 def main():
 
     if not BOT_TOKEN:
+
         raise RuntimeError(
-            "BOT_TOKEN environment variable is missing"
+            "BOT_TOKEN environment variable is missing!"
         )
 
-    with db_connect():
-        pass
+    initialize_database()
 
     application = (
         Application.builder()
@@ -341,7 +415,9 @@ def main():
         CommandHandler("help", help_command)
     )
 
-    logger.info("Bot is starting")
+    logger.info(
+        "Forex & Gold Reminder Bot is starting..."
+    )
 
     application.run_polling(
         drop_pending_updates=True
